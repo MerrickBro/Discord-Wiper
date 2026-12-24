@@ -71,7 +71,6 @@ async function waitForPanel(page) {
   assert.equal(await page.locator("#merrickDiscordWiper").count(), 0, "The extension must stay dormant before activation");
   await activateWiper(page);
   await page.locator("#merrickDiscordWiper").waitFor();
-  await page.waitForFunction(() => window.frames.length > 0);
   let frame;
   for (let attempt = 0; attempt < 100; attempt++) {
     frame = page.frames().find(candidate => candidate.url().startsWith("chrome-extension://") && candidate.url().includes("/panel.html"));
@@ -82,6 +81,14 @@ async function waitForPanel(page) {
   await frame.waitForFunction(() => !document.getElementById("previewButton").disabled);
   await frame.waitForFunction(expected => document.getElementById("channelInput").value === expected, channelId);
   return frame;
+}
+
+async function waitAsync(frame, predicate, argument) {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    if (await frame.evaluate(predicate, argument)) return;
+    await delay(50);
+  }
+  throw new Error("Async condition was not met");
 }
 
 async function waitForState(frame, state) {
@@ -247,8 +254,8 @@ try {
   await assertPrivateState(frame);
 
   const bridgeId = new URL(frame.url()).searchParams.get("bridgeId");
-  await page.evaluate(({ bridgeId, origin }) => window.frames[0].postMessage({ type: "merrickWiperStart", bridgeId, acceptRisk: true }, origin),
-    { bridgeId, origin: frame.url().split("/").slice(0, 3).join("/") });
+  await frame.evaluate(bridgeId => window.dispatchEvent(new MessageEvent("message", { source: window.parent, origin: "https://discord.com",
+    data: { type: "merrickWiperStart", bridgeId, acceptRisk: true } })), bridgeId);
   await delay(100);
   assert.equal(requests.filter(request => request.method === "DELETE").length, 0);
 
@@ -315,7 +322,7 @@ try {
   await assertPrivateState(frame);
 
   await frame.locator("#rememberChannelInput").check();
-  await frame.waitForFunction(async expected => (await chrome.storage.local.get("wiperPreferences")).wiperPreferences.channelId === expected, channelId);
+  await waitAsync(frame, async expected => (await chrome.storage.local.get("wiperPreferences")).wiperPreferences.channelId === expected, channelId);
   await frame.locator("#tokenInput").fill(testToken);
   await page.reload();
   frame = await waitForPanel(page);
@@ -324,7 +331,7 @@ try {
   assert.equal(await frame.locator("html").getAttribute("data-theme"), "light");
   await assertPrivateState(frame);
   await frame.locator("#rememberChannelInput").uncheck();
-  await frame.waitForFunction(async () => (await chrome.storage.local.get("wiperPreferences")).wiperPreferences.channelId === "");
+  await waitAsync(frame, async () => (await chrome.storage.local.get("wiperPreferences")).wiperPreferences.channelId === "");
   const stored = await assertPrivateState(frame);
   assert.deepEqual(Object.keys(stored), ["wiperPreferences"]);
   assert.deepEqual(Object.keys(stored.wiperPreferences).sort(), ["channelId", "maxDelay", "minDelay", "rememberChannel", "theme"]);
@@ -426,7 +433,7 @@ try {
   assert.equal(await frame.locator("#maxDelayInput").inputValue(), "750");
   await frame.locator("#tokenInput").fill(testToken);
   await frame.locator("#rememberTokenInput").check();
-  await frame.waitForFunction(async () => (await chrome.storage.local.get("wiperSavedToken")).wiperSavedToken !== undefined);
+  await waitAsync(frame, async () => (await chrome.storage.local.get("wiperSavedToken")).wiperSavedToken !== undefined);
   await assertPrivateState(frame, true);
   const reloadCount = requests.length;
   await page.reload();
@@ -445,14 +452,14 @@ try {
   await frame.locator("#previewButton").click();
   await waitForState(frame, "waiting");
   await frame.locator("#forgetTokenButton").click();
-  await frame.waitForFunction(async () => !("wiperSavedToken" in await chrome.storage.local.get(null)) && !document.getElementById("previewButton").disabled);
+  await waitAsync(frame, async () => !("wiperSavedToken" in await chrome.storage.local.get(null)) && !document.getElementById("previewButton").disabled);
   await assertPrivateState(frame);
   await frame.locator("#tokenInput").fill(testToken);
   await frame.locator("#rememberTokenInput").check();
-  await frame.waitForFunction(async () => (await chrome.storage.local.get("wiperSavedToken")).wiperSavedToken !== undefined);
+  await waitAsync(frame, async () => (await chrome.storage.local.get("wiperSavedToken")).wiperSavedToken !== undefined);
   scenario = "unauthorized";
   await frame.locator("#previewButton").click();
-  await frame.waitForFunction(async () => document.getElementById("statusBadge").dataset.state === "error" &&
+  await waitAsync(frame, async () => document.getElementById("statusBadge").dataset.state === "error" &&
     !("wiperSavedToken" in await chrome.storage.local.get(null)) && !document.getElementById("previewButton").disabled);
   await assertPrivateState(frame);
   assert.equal(await frame.locator("#rememberTokenInput").isChecked(), false);
