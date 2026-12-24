@@ -434,3 +434,34 @@ test("elapsed time updates during preview confirmation and pauses, then freezes 
   assert.equal(elements.elapsedValue.textContent, stopped);
   assert.equal(elements.remainingValue.textContent, "Stopped");
 });
+
+test("input errors are shown after a stopped session", async context => {
+  const panel = await createPanel(context);
+  const elements = panel.elements;
+  elements.tokenInput.value = testToken;
+  elements.riskInput.checked = true;
+  const preview = elements.configForm.emit("submit");
+  await panel.until(() => elements.statusBadge.dataset.state === "waiting");
+  await elements.stopButton.emit("click");
+  await preview;
+  assert.equal(elements.formError.hidden, true);
+  const count = panel.requests.length;
+  await elements.configForm.emit("submit");
+  assert.equal(elements.formError.hidden, false);
+  assert.match(elements.formError.textContent, /valid authorization token/);
+  assert.equal(panel.requests.length, count);
+});
+
+test("input errors are shown after a rejected session", async context => {
+  const panel = await createPanel(context, {}, "unauthorized");
+  const elements = panel.elements;
+  elements.tokenInput.value = testToken;
+  elements.riskInput.checked = true;
+  const failing = elements.configForm.emit("submit");
+  await panel.until(() => elements.statusBadge.dataset.state === "error" && !elements.previewButton.disabled);
+  await failing;
+  assert.equal(elements.formError.hidden, true);
+  await elements.configForm.emit("submit");
+  assert.equal(elements.formError.hidden, false);
+  assert.equal(panel.requests.length, 1);
+});

@@ -221,6 +221,7 @@ elements.configForm.addEventListener("submit", async event => {
   if (acquiring || credentialBusy || stopping || !preferencesReady || ["scanning", "ready", "deleting", "stopping"].includes(wiper.state.phase)) return;
   clearError();
   let options;
+  let previewStarted = false;
   try {
     if (!elements.riskInput.checked) throw new WiperError("Acknowledge the account and permanent deletion risks before making API requests.");
     options = { token: validateToken(elements.tokenInput.value || (elements.rememberTokenInput.checked ? rememberedToken : "")), channelId: validateChannelId(elements.channelInput.value),
@@ -241,6 +242,7 @@ elements.configForm.addEventListener("submit", async event => {
     clearTokenField();
     acquiring = false;
     const task = wiper.preview(options);
+    previewStarted = true;
     previewWordQuery = compiledFilters.queries.map(query => JSON.stringify(query)).join(", ");
     options.token = "";
     await task;
@@ -249,7 +251,7 @@ elements.configForm.addEventListener("submit", async event => {
     renderState(wiper.state);
     clearTokenField();
     await removeRejectedToken(error);
-    if (!wiper.state.error && wiper.state.phase !== "stopped") showError(error);
+    if (!previewStarted) showError(error);
   } finally {
     if (options) options.token = "";
     if (wiper.state.phase !== "ready") {
